@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>味道詞彙讀音練習</title>
+<style>
+  :root {
+    --bg: #fdf8f1; --card: #ffffff; --ink: #2b2620; --muted: #8a8075;
+    --accent: #e0703a; --good: #2f9e5b; --bad: #d64545; --line: #eee4d6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font-family: "Segoe UI", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .app { width: 100%; max-width: 460px; text-align: center; }
+  .top { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 20px; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .card {
+    background: var(--card); border-radius: 20px; padding: 36px 24px 28px;
+    box-shadow: 0 6px 24px rgba(80,50,20,.08);
+  }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 8px; }
+  .zh { font-size: 64px; font-weight: 700; margin: 0 0 24px; letter-spacing: 4px; }
+  .mic {
+    width: 96px; height: 96px; border-radius: 50%; border: none; cursor: pointer;
+    background: var(--accent); color: #fff; font-size: 40px;
+    box-shadow: 0 4px 14px rgba(224,112,58,.4); transition: transform .15s;
+  }
+  .mic:active { transform: scale(.95); }
+  .mic:disabled { opacity: .4; cursor: default; }
+  .mic.listening { animation: pulse 1.2s infinite; background: var(--bad); }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(214,69,69,.5)} 100%{box-shadow:0 0 0 22px rgba(214,69,69,0)} }
+  .level { height: 6px; width: 140px; margin: 14px auto 0; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .level > div { height: 100%; width: 0; background: var(--good); transition: width .08s; }
+  .status { min-height: 24px; margin: 12px 0 4px; color: var(--muted); }
+  .heard { min-height: 28px; font-size: 20px; }
+  .result { min-height: 64px; margin-top: 8px; font-size: 18px; }
+  .result .en { font-size: 32px; font-weight: 700; display: block; margin-top: 4px; }
+  .good { color: var(--good); } .bad { color: var(--bad); }
+  .row { display: flex; gap: 10px; justify-content: center; margin-top: 18px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    padding: 10px 16px; border-radius: 12px; font-size: 15px; cursor: pointer;
+  }
+  .btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .settings { display: flex; gap: 18px; justify-content: center; margin-top: 18px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+  .summary h2 { margin-top: 0; }
+  .summary ul { list-style: none; padding: 0; text-align: left; }
+  .summary li { padding: 8px 4px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; }
+  .warn { background: #fff3cd; color: #7a5b00; padding: 10px; border-radius: 10px; font-size: 14px; margin-bottom: 14px; display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="warn" id="warn"></div>
+  <div class="top"><span id="progress">1 / 11</span><span id="score">答對：0</span></div>
+  <div class="bar"><div id="barFill"></div></div>
+
+  <div class="card" id="quiz">
+    <p class="hint">請讀出呢個詞語嘅英文</p>
+    <p class="zh" id="zh">苦</p>
+    <button class="mic" id="mic" title="按一下開始讀" disabled>🎤</button>
+    <div class="level"><div id="levelFill"></div></div>
+    <div class="status" id="status"></div>
+    <button class="btn primary" id="load">▶ 開始練習（首次需下載約 41 MB）</button>
+    <div class="heard" id="heard"></div>
+    <div class="result" id="result"></div>
+    <div class="row">
+      <button class="btn" id="listen">🔊 聽正確讀音</button>
+      <button class="btn" id="skip">略過</button>
+      <button class="btn primary" id="next" disabled>下一個 →</button>
+    </div>
+    <div class="settings">
+      <label><input type="checkbox" id="strict"> 嚴格模式（要讀得更清楚先算啱）</label>
+    </div>
+  </div>
+
+  <div class="card summary" id="summary" style="display:none">
+    <h2>完成！</h2>
+    <p id="final"></p>
+    <ul id="list"></ul>
+    <div class="row"><button class="btn primary" id="restart">再玩一次</button></div>
+  </div>
+</div>
+
+<script src="vosk.js"></script>
+<script>
+const WORDS = [
+  { zh: "焦慮", en: "anxious" },
+  { zh: "緊張", en: "nervous" },
+  { zh: "興奮", en: "excited" },
+  { zh: "平靜", en: "calm" },
+  { zh: "失望", en: "disappointed" },
+  { zh: "驚訝", en: "surprised" },
+  { zh: "尷尬", en: "embarrassed" },
+  { zh: "感動", en: "touched" },
+  { zh: "嫉妒", en: "jealous" },
+  { zh: "內疚", en: "guilty" },
+  { zh: "自豪", en: "proud" },
+];
+// 辨識器只會喺呢 11 個字之中揀；"[unk]" = 唔似任何一個字
+const GRAMMAR = JSON.stringify([...WORDS.map(w => w.en), "[unk]"]);
+const MODEL_URL = new URL("model#parts=2&size=41184862", location.href).href;
+const LISTEN_MS = 5000;          // 每次最多聽 5 秒
+const STRICT_CONF = 0.9;         // 嚴格模式要求嘅信心值
+
+const $ = id => document.getElementById(id);
+let order = [], idx = 0, score = 0, results = [], answered = false, tries = 0;
+let model = null, audioCtx = null, stream = null, processor = null, analyser = null;
+let recognizer = null, listening = false, stopTimer = null, gotResult = false;
+
+// ---------- 題目流程 ----------
+function shuffle(a) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function start() {
+  order = shuffle(WORDS); idx = 0; score = 0; results = [];
+  $("summary").style.display = "none"; $("quiz").style.display = "";
+  show();
+}
+function show() {
+  const w = order[idx];
+  answered = false; tries = 0;
+  $("zh").textContent = w.zh;
+  $("heard").textContent = ""; $("result").innerHTML = "";
+  if (model) $("status").textContent = "按咪高峰，然後讀出英文";
+  $("next").disabled = true; $("skip").disabled = false; $("mic").disabled = !model;
+  $("progress").textContent = `${idx + 1} / ${order.length}`;
+  $("score").textContent = `答對：${score}`;
+  $("barFill").style.width = `${idx / order.length * 100}%`;
+}
+function speak(text) {
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "en-US"; u.rate = 0.85;
+  speechSynthesis.speak(u);
+}
+function finish(correct, heard) {
+  if (answered) return;
+  answered = true;
+  stopListening();
+  const w = order[idx];
+  if (correct) score++;
+  results.push({ ...w, correct, heard });
+  $("result").innerHTML = correct
+    ? `<span class="good">✔ 讀得好！</span><span class="en good">${w.en}</span>`
+    : `<span class="bad">✘ 正確答案係</span><span class="en">${w.en}</span>`;
+  $("status").textContent = "";
+  $("score").textContent = `答對：${score}`;
+  $("next").disabled = false; $("skip").disabled = true; $("mic").disabled = true;
+  speak(w.en);
+}
+function next() {
+  idx++;
+  if (idx >= order.length) return summary();
+  show();
+}
+function summary() {
+  $("quiz").style.display = "none"; $("summary").style.display = "";
+  $("barFill").style.width = "100%";
+  $("final").textContent = `你答對咗 ${score} / ${order.length} 個`;
+  $("list").innerHTML = results.map(r =>
+    `<li><span>${r.zh}　<b>${r.en}</b></span><span class="${r.correct ? "good" : "bad"}">${r.correct ? "✔" : "✘"}</span></li>`
+  ).join("");
+}
+
+// ---------- 語音辨識（Vosk，本機運行） ----------
+async function loadModel() {
+  $("load").style.display = "none";
+  $("warn").style.display = "none";
+  $("status").textContent = "載入語音模型中…";
+  const m = new Vosk.Model(MODEL_URL);
+  try {
+    await new Promise((resolve, reject) => {
+      m.on("progress", p => {
+        const pct = Math.floor(p.loaded / p.total * 100);
+        $("status").textContent = pct < 100 ? `下載語音模型中… ${pct}%` : "準備語音模型中…";
+      });
+      m.on("load", r => r.result ? resolve() : reject(new Error("模型無法啟動")));
+      m.on("error", e => reject(new Error(e.error || "未知錯誤")));
+    });
+    model = m;
+    $("status").textContent = answered ? "" : "按咪高峰，然後讀出英文";
+    $("mic").disabled = answered;
+  } catch (e) {
+    showWarn("語音模型載入失敗：" + (e && e.message || e));
+    $("status").textContent = "";
+    $("load").style.display = "";
+  }
+}
+
+async function ensureAudio() {
+  if (audioCtx) { if (audioCtx.state === "suspended") await audioCtx.resume(); return; }
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }
+  });
+  audioCtx = new AudioContext();
+  const src = audioCtx.createMediaStreamSource(stream);
+  analyser = audioCtx.createAnalyser(); analyser.fftSize = 512;
+  processor = audioCtx.createScriptProcessor(4096, 1, 1);
+  processor.onaudioprocess = e => {
+    if (listening && recognizer) { try { recognizer.acceptWaveform(e.inputBuffer); } catch (_) {} }
+  };
+  src.connect(analyser); src.connect(processor); processor.connect(audioCtx.destination);
+  drawLevel();
+}
+
+function drawLevel() {
+  const buf = new Uint8Array(analyser.fftSize);
+  (function loop() {
+    analyser.getByteTimeDomainData(buf);
+    let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+    $("levelFill").style.width = listening ? Math.min(100, peak / 64 * 100) + "%" : "0";
+    requestAnimationFrame(loop);
+  })();
+}
+
+async function listen() {
+  if (!model || answered) return;
+  if (listening) { recognizer && recognizer.retrieveFinalResult(); return; }
+  try { await ensureAudio(); }
+  catch (e) { $("status").textContent = "用唔到咪高峰：" + e.message; return; }
+
+  const word = order[idx];
+  gotResult = false;
+  recognizer = new model.KaldiRecognizer(audioCtx.sampleRate, GRAMMAR);
+  recognizer.setWords(true);
+  recognizer.on("partialresult", m => {
+    const p = m.result.partial;
+    const words = p.split(" ").filter(x => x && x !== "[unk]");
+    if (words.length) $("heard").textContent = `聽到：${[...new Set(words)].join(" ")}`;
+  });
+  recognizer.on("result", m => {
+    const r = m.result;
+    if (!r.text) return;            // 未開聲嘅靜音段，繼續聽
+    gotResult = true;
+    judge(word, r);
+  });
+
+  listening = true;
+  $("mic").classList.add("listening");
+  $("status").textContent = "🎙 依家可以讀喇！讀完會自動判斷";
+  $("heard").textContent = "";
+  clearTimeout(stopTimer);
+  stopTimer = setTimeout(() => {
+    if (!listening) return;
+    recognizer.retrieveFinalResult();
+    setTimeout(() => { if (listening && !gotResult) { stopListening(); $("status").textContent = "聽唔到聲音，再按一次試試"; } }, 800);
+  }, LISTEN_MS);
+}
+
+function stopListening() {
+  listening = false;
+  clearTimeout(stopTimer);
+  $("mic").classList.remove("listening");
+  if (recognizer) { try { recognizer.remove(); } catch (_) {} recognizer = null; }
+}
+
+function judge(word, r) {
+  stopListening();
+  const items = (r.result || []).filter(x => x.word !== "[unk]");
+  const heardText = [...new Set(items.map(x => x.word))].join(" ");
+  const hit = items.find(x => x.word === word.en);
+  const minConf = $("strict").checked ? STRICT_CONF : 0;
+  $("heard").textContent = heardText ? `聽到：${heardText}` : "聽唔清楚你讀乜";
+
+  if (hit && hit.conf >= minConf) { finish(true, heardText); return; }
+  tries++;
+  if (tries >= 3) { finish(false, heardText); return; }
+  const why = hit ? "接近喇，讀清楚啲" : (items.length ? "似另一個字" : "聽唔清楚");
+  $("status").textContent = `${why}，再試一次（尚餘 ${3 - tries} 次）`;
+}
+
+function showWarn(msg) { $("warn").textContent = msg; $("warn").style.display = "block"; }
+
+// ---------- 事件 ----------
+$("load").onclick = loadModel;
+$("mic").onclick = listen;
+$("listen").onclick = () => speak(order[idx].en);
+$("skip").onclick = () => finish(false, "");
+$("next").onclick = next;
+$("restart").onclick = start;
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && e.target.tagName !== "INPUT" && $("quiz").style.display !== "none") { e.preventDefault(); answered ? next() : listen(); }
+});
+
+start();
+</script>
+</body>
+</html>
